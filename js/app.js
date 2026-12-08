@@ -232,7 +232,7 @@
     const app = $('#app');
     const f = VIEWS[R.v] || VIEWS.home;
     app.innerHTML = f(R.a);
-    $$('.nav-link').forEach(l => l.classList.toggle('on', l.getAttribute('href') === '#/' + R.v));
+    $$('.nav-link').forEach(l => l.classList.toggle('on', l.getAttribute('href') === '#/' + (R.v === 'ticket' ? 'tickets' : R.v)));
     $('#keysHint').innerHTML = keysHint();
     afterRender();
   }
@@ -282,39 +282,74 @@
     parts.push(`${ORG_MIN} минут органиграммы`);
     return parts.join(' + ');
   }
+  function todayTickets(p) {
+    const doneNew = T.filter(t => ts(t.n).first === p.d).map(t => t.n);
+    const left = Math.max(0, p.quota - doneNew.length);
+    const nextNew = T.filter(t => !introduced(t.n)).slice(0, left).map(t => t.n);
+    return { doneNew, nextNew };
+  }
+  const nchips = (arr, done) => arr.map(n => `<a class="nchip ${done(n) ? 'ok' : ''}" href="#/ticket/${n}">${n}</a>`).join('');
   VIEWS.home = () => {
     const p = plan(), z = T.filter(t => zachteno(t.n)).length, l = T.filter(t => learned(t.n)).length, om = orgMastery(), sk = streak();
     const fish = fishItems().length, favN = st.fav.length;
     const start = p.d === EXAM_DAY ? 'Утро зачёта · 15 минут' : p.other ? '10 минут органиграммы' : p.off ? 'Всё равно позаниматься' : p.complete ? 'Ещё позаниматься' : 'Начать занятие';
+    const { doneNew, nextNew } = todayTickets(p);
+    const orgMin = Math.floor(orgSec(p.d) / 60);
+    const rows = [];
+    if (p.study && p.d !== REVIEW_DAY) {
+      rows.push(['Повторить', p.rev.length ? nchips(p.rev, n => ratedOn(n, p.d)) : '<span class="muted">сегодня нечего</span>', p.rev.length ? `${p.revDone} / ${p.rev.length}` : '—', p.revDone >= p.rev.length]);
+      rows.push(['Новые билеты', p.quota ? nchips([...doneNew, ...nextNew], n => ts(n).first === p.d) : '<span class="muted">новых нет</span>', p.quota ? `${Math.min(doneNew.length, p.quota)} / ${p.quota}` : '—', doneNew.length >= p.quota]);
+      rows.push(['Органиграмма', '<span class="muted">расшифровки, группы, сноски</span>', `${Math.min(orgMin, ORG_MIN)} / ${ORG_MIN} мин`, p.orgDone]);
+    } else if (p.d === REVIEW_DAY) {
+      rows.push(['Все 34 билета', '<span class="muted">отчитать по плану</span>', `${p.revDone} / 34`, p.revDone >= 34]);
+      rows.push(['Органиграмма', '<span class="muted">собрать всю схему</span>', p.orgDone ? 'готово' : '—', p.orgDone]);
+    }
+    const todo = rows.length ? `<ul class="todo">${rows.map(([t, mid, cnt, ok]) => `<li class="${ok ? 'ok' : ''}"><i class="chk"></i><b>${t}</b><span class="mid">${mid}</span><span class="cnt">${cnt}</span></li>`).join('')}</ul>` : `<p class="today-note">${esc(normText(p))}</p>`;
+    const pr = (lbl, val, pct, sub) => `<div class="pr"><div class="pr-top"><span>${lbl}</span><b>${val}</b></div>${pct === null ? '' : bar(pct)}${sub ? `<small class="muted">${sub}</small>` : ''}</div>`;
+    const link = (href, title, sub, img) => `<a class="ln" href="${href}">${img ? `<img src="${IMG(img)}" alt="">` : '<i class="ln-dot"></i>'}<span><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span><em>→</em></a>`;
     return `<section class="home">
-      <img class="deco d1" src="${IMG('orchid-coral')}" alt=""><img class="deco d2" src="${IMG('star-pink')}" alt=""><img class="deco d3" src="${IMG('peach-heart')}" alt=""><img class="deco d4" src="${IMG('star-glitter-pink')}" alt="">
-      <div class="hero card">
-        <div class="hero-top"><div><div class="eyebrow">Международные организации · проф. Бочарова З.С.</div>
-          <h1>Зачёт <em>21 декабря</em>, 10:00</h1><p class="muted">Устно, 2 вопроса в билете, подготовка не меньше 15 минут.</p></div>
-          <div class="cd" id="cd"></div></div>
-        <div class="stats">
-          <div class="stat"><span>Выучено</span><b>${l} <small>/ 34</small></b>${bar(l / 34 * 100)}<small class="muted">зачтено ${z}</small></div>
-          <div class="stat"><span>Норма сегодня</span><b>${p.total ? `${p.done} <small>/ ${p.total}</small>` : (p.orgNeed || p.orgFull ? '—' : '0')}</b>${bar(p.total ? p.done / p.total * 100 : p.orgDone ? 100 : 0)}<small class="muted">${p.complete ? 'выполнена ✓' : esc(normText(p))}</small></div>
-          <div class="stat"><span>Органиграмма</span><b>${om}%</b>${bar(om)}<small class="muted">освоено</small></div>
-          <div class="stat streak"><span>Серия</span><b><img src="${IMG('flame')}" alt="">${sk} <small>${plural(sk, 'день', 'дня', 'дней')}</small></b><small class="muted">выходные серию не сбрасывают</small></div>
+      <header class="home-head">
+        <div><div class="eyebrow">Международные организации · проф. Бочарова З.С.</div>
+          <h1>Зачёт <em>21 декабря</em>, 10:00</h1><p class="muted">Устно · 2 вопроса в билете · подготовка от 15 минут</p></div>
+        <div class="cd" id="cd"></div>
+      </header>
+      <div class="home-grid">
+        <div class="card today">
+          <div class="sec-h"><span>Сегодня · ${human(p.d)}, ${wd(p.d)}</span><h2>План на день</h2></div>
+          ${todo}
+          <div class="today-foot">${p.total || p.orgNeed ? `<div class="today-bar">${bar(p.total ? p.done / p.total * 100 : p.orgDone ? 100 : 0)}<small class="muted">${p.complete ? 'Норма выполнена ✓' : 'Порядок: повторения → новые билеты → органиграмма'}</small></div>` : ''}
+            <button class="btn btn-primary btn-big" data-act="start">${start}<small>Enter</small></button></div>
         </div>
-        <button class="btn btn-primary btn-big shine" data-act="start">${start}<small>Enter</small></button>
+        <div class="card prog">
+          <div class="sec-h"><span>Прогресс</span><h2>Где я сейчас</h2></div>
+          ${pr('Выучено', `${l} / 34`, l / 34 * 100, 'хотя бы раз «Рассказала»')}
+          ${pr('Зачтено', `${z} / 34`, z / 34 * 100, '«Рассказала» в два разных дня')}
+          ${pr('Органиграмма', `${om}%`, om, '')}
+          <div class="pr streak"><img src="${IMG('flame')}" alt=""><div><b>${sk} ${plural(sk, 'день', 'дня', 'дней')} подряд</b><small class="muted">выходные серию не сбрасывают</small></div></div>
+          <a class="btn btn-soft full" href="#/book">Открыть зачётку</a>
+        </div>
       </div>
-      <div class="tiles">
-        <a class="tile" href="#/exam"><img src="${IMG('ball13')}" alt=""><b>Как на зачёте</b><span>Шар выдаст билет из двух вопросов</span></a>
-        <a class="tile" href="#/pockets"><span class="env-mini"></span><b>Кармашки вперемешку</b><span>Вопросы преподавателя по изученным билетам</span></a>
-        <a class="tile" href="#/facts"><span class="ico">Aa</span><b>Имена и даты</b><span>Карточки из блоков «Имена, даты, названия»</span></a>
-        <a class="tile" href="#/org"><img src="${IMG('crystal')}" alt=""><b>Органиграмма ООН</b><span>Схема и 4 тренировки</span></a>
-        <a class="tile" href="#/fish"><img src="${IMG('goldfish')}" alt=""><b>Память золотой рыбки</b><span>${fish ? `${fish} забытых` : 'Забытого пока нет'}</span></a>
-        <a class="tile" href="#/tickets/fav"><img src="${IMG('peach-heart')}" alt=""><b>Любимые билеты</b><span>${favN ? `${favN} ${plural(favN, 'билет', 'билета', 'билетов')}` : 'Отметь сердечком в билете'}</span></a>
+      <div class="sec-h out"><span>Тренировки</span><h2>Чем заняться ещё</h2></div>
+      <div class="groups">
+        <div class="card grp"><h3>Билеты</h3>
+          ${link('#/tickets', 'Все 34 билета', 'план, конспект, факты, кармашки', 'star-pink')}
+          ${link('#/exam', 'Как на зачёте', 'шар выдаёт два вопроса', 'ball13')}
+          ${link('#/tickets/fav', 'Любимые', favN ? `${favN} ${plural(favN, 'билет', 'билета', 'билетов')}` : 'отметь сердечком в билете', 'peach-heart')}</div>
+        <div class="card grp"><h3>Повторение</h3>
+          ${link('#/pockets', 'Кармашки вперемешку', 'вопросы преподавателя', 'star-glitter-pink')}
+          ${link('#/facts', 'Имена и даты', 'карточки из фактов', 'you-are-a-star')}
+          ${link('#/fish', 'Память золотой рыбки', fish ? `${fish} забытых` : 'забытого пока нет', 'goldfish')}</div>
+        <div class="card grp"><h3>Органиграмма ООН</h3>
+          ${link('#/org', 'Схема', 'нажми на элемент, откроется карточка', 'crystal')}
+          ${link('#/org/dec', 'Расшифруй · Куда относится', 'аббревиатуры и группы', 'orchid-coral')}
+          ${link('#/org/build', 'Собери схему · Сноски', 'проверка всей схемы', 'disco-ball')}</div>
       </div>
       ${calendarHTML(p)}
-      <a class="card book-link" href="#/book"><div><b>Моя зачётка</b><span class="muted">${z} из 34 зачтено · органиграмма ${om}%</span></div><span class="stamp mini">зачтено</span></a>
     </section>`;
   };
   function calendarHTML(p) {
     const proj = projection();
-    return `<div class="card cal-card"><div class="cal-head"><h2>План подготовки</h2><span class="muted small">Нажми на день, чтобы сделать его выходным или вернуть. План пересчитается.</span></div>
+    return `<div class="sec-h out"><span>Календарь</span><h2>План подготовки</h2></div><div class="card cal-card"><p class="muted small cal-tip">Нажми на день, чтобы сделать его выходным или вернуть. Новые билеты перераспределятся.</p>
       <div class="cal">${CAL.map(d => {
         const off = isOff(d), other = isOtherExam(d), t = today(), past = d < t, cur = d === t;
         let label, cls;
@@ -366,40 +401,43 @@
         <div class="pk-back"><small>ответ</small><p>${p.a}</p><div class="pk-btns"><button class="btn sm rate good" data-pkans="1">Знаю</button><button class="btn sm rate bad" data-pkans="0">Не знаю</button></div></div></div></div>
     </div>`;
   }
+  const secH = (id, num, title, sub = '') => `<h2 class="t-sec-h" id="${id}"><i>${num}</i>${title}${sub ? `<small>${sub}</small>` : ''}</h2>`;
   VIEWS.ticket = a => {
     const t = TN.get(+a), s = ts(t.n), fav = st.fav.includes(t.n);
-    const hist = (s.hist || []).slice(-6).map(h => `<i class="dot ${h.r}" title="${human(h.d)}: ${RATE[h.r]}"></i>`).join('');
-    const head = `<div class="t-head card">
-      <div class="t-top"><span class="t-num">Билет ${t.n}</span>${zachteno(t.n) ? '<span class="stamp sm">зачтено</span>' : ''}
-        <button class="fav-btn ${fav ? 'on' : ''}" data-act="fav" title="Любимый билет"><img src="${IMG('peach-heart')}" alt=""><span>${fav ? 'Любимый' : 'В любимые'}</span></button></div>
-      <h1 class="t-title">${esc(t.title)}</h1>
-      <div class="t-meta">${hist ? `<span class="muted small">оценки:</span> ${hist}` : '<span class="muted small">ещё не учила</span>'}
-        ${t.related.length ? `<span class="rel"><span class="muted small">связанные:</span> ${t.related.map(r => `<a href="#/ticket/${r}" class="chip">${r}</a>`).join('')}</span>` : ''}</div>
-      <div class="seg">${[['read', 'Читать'], ['recite', 'Отчитать']].map(([m, l]) => `<button class="seg-btn ${TV.mode === m ? 'on' : ''}" data-mode="${m}">${l}</button>`).join('')}</div>
-    </div>`;
-    const rateRow = `<div class="card rate-card"><h3>Как получилось?</h3><div class="rate-row">${RATE_KEYS.map((r, i) => `<button class="btn rate ${r}" data-rate="${r}"><span>${RATE[r]}</span><small><kbd>${i + 1}</kbd> ${schedText(t.n, r)}</small></button>`).join('')}</div></div>`;
-    let body;
-    if (TV.mode === 'read') {
-      body = `${noteHTML(t)}<div class="card plan-card"><h3>План ответа <span class="muted small">2–3 минуты, говорю первым делом</span></h3>${planHTML(t)}</div>
-        <article class="card answer">${t.answer}</article>
-        ${factsHTML(t)}
-        ${pocketsHTML(t)}
-        ${TV.revealed ? rateRow : `<div class="center"><button class="btn btn-primary" data-mode="recite">Готова отчитать →</button></div>`}`;
-    } else {
+    const hist = (s.hist || []).slice(-8).map(h => `<i class="dot ${h.r}" title="${human(h.d)}: ${RATE[h.r]}"></i>`).join('');
+    const read = TV.mode === 'read', shown = read || TV.revealed;
+    const secs = read ? [['s-plan', 'План ответа'], ['s-ans', 'Конспект'], ['s-facts', 'Имена и даты'], ['s-pk', 'Кармашки']] : TV.revealed ? [['s-plan', 'План ответа'], ['s-rate', 'Оценка'], ['s-ans', 'Конспект'], ['s-facts', 'Имена и даты'], ['s-pk', 'Кармашки']] : [['s-plan', 'План ответа']];
+    const side = `<aside class="t-side"><div class="card side-card">
+      <div class="side-top"><span class="t-num">Билет ${t.n} из 34</span>${zachteno(t.n) ? '<span class="stamp sm">зачтено</span>' : ''}</div>
+      <div class="seg full">${[['read', 'Читать'], ['recite', 'Отчитать']].map(([m, l]) => `<button class="seg-btn ${TV.mode === m ? 'on' : ''}" data-mode="${m}">${l}</button>`).join('')}</div>
+      <p class="side-hint muted small">${read ? 'Прочитай всё по порядку, потом переходи к «Отчитать».' : 'Расскажи по плану вслух, потом открой конспект и оцени себя.'}</p>
+      <nav class="toc">${secs.map(([id, l], i) => `<button data-jump="${id}"><i>${i + 1}</i>${l}</button>`).join('')}</nav>
+      <dl class="side-meta"><dt>Оценки</dt><dd>${hist || '<span class="muted small">ещё не было</span>'}</dd>
+        ${t.related.length ? `<dt>Связанные</dt><dd>${t.related.map(r => `<a href="#/ticket/${r}" class="chip">${r}</a>`).join('')}</dd>` : ''}</dl>
+      <button class="fav-btn ${fav ? 'on' : ''}" data-act="fav"><img src="${IMG('peach-heart')}" alt=""><span>${fav ? 'В любимых' : 'Добавить в любимые'}</span></button>
+      <div class="side-nav">${t.n > 1 ? `<a class="btn btn-soft sm" href="#/ticket/${t.n - 1}">← ${t.n - 1}</a>` : '<span></span>'}${t.n < 34 ? `<a class="btn btn-soft sm" href="#/ticket/${t.n + 1}">${t.n + 1} →</a>` : ''}</div>
+    </div></aside>`;
+    const rate = `<section class="card t-sec rate-card">${secH('s-rate', read ? '' : 2, 'Как получилось?')}<div class="rate-row">${RATE_KEYS.map((r, i) => `<button class="btn rate ${r}" data-rate="${r}"><span>${RATE[r]}</span><small><kbd>${i + 1}</kbd> ${schedText(t.n, r)}</small></button>`).join('')}</div></section>`;
+    let n = 1;
+    const planSec = `<section class="card t-sec ${read ? '' : 'big-plan'}">${secH('s-plan', n++, 'План ответа', read ? 'с этого начинаю ответ' : '')}${planHTML(t)}</section>`;
+    let recite = '';
+    if (!read) {
       const el = TV.t0 ? Math.floor((Date.now() - TV.t0) / 1000) : 0;
-      body = `${noteHTML(t)}<div class="card plan-card big-plan"><h3>План ответа</h3>${planHTML(t)}</div>
-        <div class="card recite">
-          <div class="rc-row"><div class="big-timer" id="rcTime">${fmtSec(el)}</div>
-            <div class="btn-row">${TV.t0 ? '<button class="btn btn-soft" data-act="rc-reset">Сбросить</button>' : '<button class="btn btn-soft" data-act="rc-go">Старт таймера</button>'}
-              ${REC.on ? '<button class="btn rec on" data-act="rec-stop">■ Остановить запись</button>' : '<button class="btn rec" data-act="rec-start">● Записать голос</button>'}
-              ${REC.urls[t.n] ? '<button class="btn btn-soft" data-act="rec-play">▶ Прослушать себя</button>' : ''}</div></div>
-          <p class="muted small">Рассказывай вслух по плану. Обычно 3–5 минут на вопрос. Потом открой конспект и оцени себя честно.</p>
-          <audio id="recAudio" class="hidden" controls></audio>
-        </div>
-        ${TV.revealed ? `<article class="card answer">${t.answer}</article>${factsHTML(t)}${rateRow}${pocketsHTML(t)}` : `<div class="center"><button class="btn btn-primary btn-big" data-act="reveal">Открыть конспект<small>Пробел</small></button></div>`}`;
+      recite = `<section class="card t-sec recite"><div class="rc-row"><div><span class="muted small">Время ответа</span><div class="big-timer" id="rcTime">${fmtSec(el)}</div></div>
+          <div class="btn-row">${TV.t0 ? '<button class="btn btn-soft" data-act="rc-reset">Сбросить</button>' : '<button class="btn btn-soft" data-act="rc-go">Старт таймера</button>'}
+            ${REC.on ? '<button class="btn rec on" data-act="rec-stop">■ Остановить запись</button>' : '<button class="btn rec" data-act="rec-start">● Записать голос</button>'}
+            ${REC.urls[t.n] ? '<button class="btn btn-soft" data-act="rec-play">▶ Прослушать себя</button>' : ''}</div></div>
+        <audio id="recAudio" class="hidden" controls></audio>
+        ${TV.revealed ? '' : '<div class="center reveal-row"><button class="btn btn-primary btn-big" data-act="reveal">Открыть конспект<small>Пробел</small></button></div>'}</section>`;
+      if (TV.revealed) { recite += rate; n++; }
     }
-    return `<section class="ticket-page">${SS ? sessBar() : back('tickets', '', 'Все билеты')}${head}${body}
-      <div class="t-foot">${t.n > 1 ? `<a class="btn btn-soft" href="#/ticket/${t.n - 1}">← Билет ${t.n - 1}</a>` : '<span></span>'}${t.n < 34 ? `<a class="btn btn-soft" href="#/ticket/${t.n + 1}">Билет ${t.n + 1} →</a>` : ''}</div></section>`;
+    const rest = shown ? `<section class="card t-sec">${secH('s-ans', n++, 'Конспект')}<div class="answer">${t.answer}</div></section>
+      ${t.facts.length ? `<section class="card t-sec facts">${secH('s-facts', n++, 'Имена, даты, названия', 'спросит наверняка')}<ul>${t.facts.map(f => `<li>${f.html}</li>`).join('')}</ul></section>` : ''}
+      <section class="card t-sec">${secH('s-pk', n++, 'Кармашки', `вопросы преподавателя · ${t.pockets.length} · нажми на конверт`)}<div class="pockets">${t.pockets.map((p, i) => pocketCard(t.n, i, TV.pk[i] || 0)).join('')}</div></section>
+      ${read ? '<div class="center next-row"><button class="btn btn-primary btn-big" data-mode="recite">Готова отчитать →</button></div>' : ''}` : '';
+    return `<section class="ticket-page">${SS ? sessBar() : back('tickets', '', 'Все билеты')}
+      <header class="t-head"><span class="t-num">Билет ${t.n}</span><h1 class="t-title">${esc(t.title)}</h1></header>
+      <div class="t-layout">${side}<div class="t-main">${noteHTML(t)}${planSec}${recite}${rest}</div></div></section>`;
   };
   function schedText(n, r) {
     const d = today();
@@ -731,8 +769,8 @@
       ${i.t.length ? `<p><b>Билеты:</b> ${i.t.map(n => `<a class="chip" href="#/ticket/${n}" data-close>${n}</a>`).join(' ')}</p>` : ''}
       <button class="btn btn-soft" data-close>Закрыть</button></div>`);
   }
-  VIEWS.org = () => {
-    if (!OV) OV = newOV('chart');
+  VIEWS.org = a => {
+    if (!OV || (a && OV.tab !== a && !OV.deck && !OV.build)) OV = newOV(['chart', 'dec', 'where', 'build', 'fn'].includes(a) ? a : (OV ? OV.tab : 'chart'));
     const om = orgMastery();
     const tabs = [['chart', 'Схема'], ['dec', 'Расшифруй'], ['where', 'Куда относится?'], ['build', 'Собери схему'], ['fn', 'Сноски']];
     const head = `${SS ? sessBar() : back('', '', 'Главная')}<div class="page-head"><h1>Органиграмма ООН</h1><div class="org-pct"><span>освоено</span><b>${om}%</b>${bar(om)}</div></div>
@@ -976,6 +1014,7 @@
   document.addEventListener('click', e => {
     const t = e.target;
     if (t.closest('[data-close]')) { closeModal(); if (!t.closest('a')) return; }
+    const jmp = t.closest('[data-jump]'); if (jmp) { const el = document.getElementById(jmp.dataset.jump); if (el) window.scrollTo({ top: el.getBoundingClientRect().top + scrollY - 80, behavior: 'smooth' }); return; }
     const day = t.closest('[data-day]');
     if (day) { const d = day.dataset.day; st.off = isOff(d) ? st.off.filter(x => x !== d) : [...st.off, d]; save(); render(); toast(isOff(d) ? `${human(d)}: выходной, план пересчитан` : `${human(d)}: учебный день, план пересчитан`); return; }
     const oi = t.closest('[data-oi]'); if (oi && OV && OV.tab === 'chart') { orgCard(oi.dataset.oi); return; }
@@ -989,7 +1028,7 @@
     }
     if (t.closest('[data-mode]')) { TV.mode = t.closest('[data-mode]').dataset.mode; if (TV.mode === 'recite') TV.revealed = false; render(); window.scrollTo(0, 0); return; }
     if (t.closest('[data-rate]')) { const r = t.closest('[data-rate]').dataset.rate; doRate(r); return; }
-    if (t.closest('[data-otab]')) { OV = newOV(t.closest('[data-otab]').dataset.otab); render(); return; }
+    if (t.closest('[data-otab]')) { const tb = t.closest('[data-otab]').dataset.otab; OV = newOV(tb); if (SS) render(); else nav('org', tb); return; }
     if (t.closest('[data-zoom]')) { const z = +t.closest('[data-zoom]').dataset.zoom; if (z === 0) OV.zoomAuto = true; else { OV.zoomAuto = false; OV.zoom = Math.max(.4, Math.min(1.6, OV.zoom + z * .15)); } fitChart(); return; }
     if (t.closest('[data-gopt]')) { const g = t.closest('[data-gopt]').dataset.gopt, c = OV.choice; if (c.picked) return; c.picked = g; const ok = g === OI.get(c.id).g; orgMark('grp', c.id, ok); if (ok) OV.ok++; else OV.bad++; oCount(); save(); render(); return; }
     if (t.closest('[data-build]')) { buildNew(t.closest('[data-build]').dataset.build); return; }
